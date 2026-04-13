@@ -131,7 +131,15 @@ struct ggml_backend_meta_split_state llama_meta_device_get_split_state(const str
             return get_tensor_config_impl(tensor->ne[1] == 1 ? GGML_BACKEND_SPLIT_AXIS_MIRRORED : GGML_BACKEND_SPLIT_AXIS_1, "attn_output.weight");
         }
         if (std::regex_match(tensor_name, pattern_kv_cache) || std::regex_match(tensor_name, pattern_attn_sinks)) {
-            return get_tensor_config_impl(GGML_BACKEND_SPLIT_AXIS_0, "attn_output.weight");
+            auto tc = get_tensor_config_impl(GGML_BACKEND_SPLIT_AXIS_0, "attn_output.weight");
+
+            // mirror KV cache for layers with fewer KV heads than devices (e.g. MQA) --
+            // splitting a single head's embedding across devices breaks attention dot products
+            if (hparams.n_head_kv(tc.il) < (uint32_t) ud->n_devices) {
+                tc.axis = GGML_BACKEND_SPLIT_AXIS_MIRRORED;
+            }
+
+            return tc;
         }
         if (std::regex_match(tensor_name, pattern_attn_out_weight)) {
             return get_tensor_config_impl(GGML_BACKEND_SPLIT_AXIS_0);
